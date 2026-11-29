@@ -21,6 +21,9 @@ Designed and developed by **Nikhil Chary Sriramoju**.
 | Interview practice | Six tailored questions, you type answers, and get a score plus specific improvements |
 | Live data tools | 34 assistants can fetch real data from free, keyless public APIs before answering (42 with optional keyed sources: Adzuna jobs, Finnhub US stocks, CalorieNinjas nutrition): GitHub profiles, weather (Open-Meteo), currency rates (Frankfurter), Hacker News, Crossref papers and Wikipedia |
 | Studio | Edit a document with AI (shorten, simplify, formal, translate), export to PDF, Word-compatible .doc, Markdown and text, draw diagrams as SVG or PNG, generate art (free Pollinations service), and edit photos fully in the browser |
+| Council of 99 | Council mode consults all 99 assistants through 6 cluster panels (one AI call per panel), keeps the useful contributions, and feeds them into the final report |
+| Image classifier | Vision AI (Gemini): labels with confidence, description, objects, visible text and alt text; usable inside Studio and as an image attachment on a mission |
+| Professional exports | Styled PDF report (cover band, callouts, tables, embedded diagram, appendix, page numbers), real Word .docx, standalone web page, Markdown and text |
 | Command center | Plan a mission with AI, run it with checkpoints, a token budget governor, an approval gate and saved missions |
 | Chat dock | Multi-turn, voice input, spoken replies, saved history with Clear |
 | Experience | Dark mode, Ctrl/Cmd+K page jumper, installable offline app (PWA), responsive mobile menu |

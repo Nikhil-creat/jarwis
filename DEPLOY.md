@@ -50,3 +50,7 @@ No keys are needed. Sources: GitHub API, Open-Meteo, Frankfurter, Hacker News AP
 | CALORIENINJAS_API_KEY | calorieninjas.com (sign up) | Nutrition facts |
 
 Never paste a key into a chat, a file in this repo, or a screenshot. If one leaks, regenerate it and update Vercel.
+
+## New in this version
+- Council mode, the image classifier and the styled exports need no new keys. The classifier uses your existing GEMINI_API_KEY.
+- PDF export covers Latin-script text. For Telugu or Hindi, use the Word (.docx) export or the print view.

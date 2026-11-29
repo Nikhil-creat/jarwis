@@ -11,8 +11,10 @@ const T=()=>$('stl').value.trim()||'Document',D=()=>$('sd').value;
 $('scp').onclick=async()=>say('sst',await X.copy(X.plain(D()))?'Copied as clean text.':'Copy is blocked by your browser.');
 $('scm').onclick=async()=>say('sst',await X.copy(X.md(T(),D()))?'Copied as Markdown.':'Copy is blocked by your browser.');
 $('smd').onclick=()=>X.dl(X.slug(T())+'.md',X.md(T(),D()),'text/markdown');$('stx').onclick=()=>X.dl(X.slug(T())+'.txt',X.plain(D()),'text/plain');
-$('sdc').onclick=()=>X.dl(X.slug(T())+'.doc',X.doc(T(),D()),'application/msword');
-$('spf').onclick=()=>{if(!D().trim()){say('sst','Write or paste something first.');return}const r=X.pdf(T(),D());if(r.ok){X.dl(X.slug(T())+'.pdf',r.blob);say('sst','PDF downloaded ('+r.pages+' page'+(r.pages>1?'s':'')+').')}else{say('sst','This text has characters a simple PDF cannot hold, so the print view opens. Choose Save as PDF.');X.printDoc(T(),D())}};
+async function so(){const im=[];if(svg){try{im.push(Object.assign(await X.svgJpeg(svg,1200),{caption:'Diagram'}))}catch(e){}}return{title:T(),subtitle:'',meta:['Prepared with Jarwis Studio',new Date().toLocaleDateString()],text:D(),images:im,appendix:[]}}
+$('sdx').onclick=async()=>{if(!D().trim()){say('sst','Write or paste something first.');return}X.dl(X.slug(T())+'.docx',X.docx(await so()).blob);say('sst','Word file downloaded.')};
+$('sdh').onclick=async()=>{if(!D().trim()){say('sst','Write or paste something first.');return}X.dl(X.slug(T())+'.html',X.htmlReport(await so()),'text/html');say('sst','Web page downloaded.')};
+$('spf').onclick=async()=>{if(!D().trim()){say('sst','Write or paste something first.');return}const r=X.pdfReport(await so());if(r.ok){X.dl(X.slug(T())+'.pdf',r.blob);say('sst','PDF report downloaded ('+r.pages+' page'+(r.pages>1?'s':'')+').')}else{say('sst','This text has characters a simple PDF cannot hold. Use Word (.docx), or choose Save as PDF in the print view that opens.');X.printDoc(T(),D())}};
 $('spr').onclick=()=>X.printDoc(T(),D());
 async function revise(ins){if(D().trim().length<5){say('sst','Write or paste something first.');return}ins=(ins||'').trim();if(ins.length<3){$('sri').focus();return}
 $('srb').disabled=true;say('sst','Jarwis is revising...');try{const j=await post({mode:'mission_revise',message:JSON.stringify({instruction:ins,text:D().slice(0,7000)})});undo.push(D());$('sd').value=j.reply;save();say('sst','Revised. Use Undo to go back.')}catch(e){say('sst','Could not revise right now. Try again in a moment.')}$('srb').disabled=false}
@@ -28,6 +30,17 @@ $('vg').onclick=()=>draw($('vp').value);$('veb').onclick=()=>{const i=$('ve').va
 $('vuse').onclick=()=>{const t=D().trim();if(!t){say('vst','Write or paste a document above first.');return}$('vp').value='A clear diagram or infographic that summarises: '+X.plain(t).slice(0,500)};
 $('vsv').onclick=()=>{if(svg)X.dl('jarwis-visual.svg',svg,'image/svg+xml')};
 $('vpn').onclick=async()=>{if(!svg)return;try{X.dl('jarwis-visual.png',await X.svgPng(svg,1600,1200))}catch(e){say('vst','Could not make a PNG here. Download the SVG instead.')}};
+// image classifier (Gemini vision through Jarwis)
+let cls=null;
+$('cfb').onclick=async()=>{const f=$('cf').files&&$('cf').files[0];if(!f){say('cfst','Choose an image first.');return}if(f.size>15e6){say('cfst','Choose an image under 15 MB.');return}
+$('cfb').disabled=true;say('cfst','Analysing the image...');
+try{const d=await X.shrink(f),j=await post({mode:'vision',image:d,message:$('cfq').value.trim()});cls=j;const r=$('cfr');r.textContent='';r.hidden=false;
+(j.labels||[]).forEach(l=>{const row=document.createElement('div');row.className='lb';const n=document.createElement('span');n.textContent=l.name+' '+l.confidence+'%';const b=document.createElement('div');b.className='bar';const i=document.createElement('i');i.style.width=l.confidence+'%';b.append(i);row.append(n,b);r.append(row)});
+const add=(h,t)=>{if(!t)return;const p=document.createElement('p');const s=document.createElement('strong');s.textContent=h+': ';p.append(s,document.createTextNode(t));r.append(p)};add('Description',j.description);add('Objects',(j.objects||[]).join(', '));add('Visible text',j.text);add('Alt text',j.alt);
+say('cfst','Done. These labels are AI guesses, so check anything important.')}catch(e){say('cfst',String(e.message||'').slice(0,140)||'Could not analyse that image.')}
+$('cfb').disabled=false};
+$('cfa').onclick=()=>{if(!cls||!cls.description){say('cfst','Classify an image first.');return}$('ap').value=cls.description.slice(0,300);say('cfst','Copied into the AI art prompt below.')};
+$('cfd').onclick=()=>{if(!cls||!cls.alt){say('cfst','Classify an image first.');return}$('sd').value=($('sd').value+'\n\nImage alt text: '+cls.alt).trim();save();say('cfst','Added to your document.')};
 // AI art (Pollinations, free third-party)
 let wait=0;
 $('ag').onclick=()=>{const p=$('ap').value.trim();if(p.length<4){$('ap').focus();say('ast','Describe the image first.');return}

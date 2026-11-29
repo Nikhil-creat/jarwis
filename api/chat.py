@@ -43,9 +43,15 @@ D = lambda x: x if isinstance(x, dict) else {}
 MPLAN = ("You are Commander-00 of Jarwis. Break the user's goal into 3 to 5 independent tasks and assign each to the most suitable assistant from the list. "
          "Each task must be doable on its own from the goal alone, with no dependency on another task. Use a different assistant for each task. "
          "Return ONLY a JSON array of objects {\"assistant\": exact name from the list, \"task\": one clear sentence}. Assistants: ")
-MFINAL = ("You are Commander-00, the lead of Jarwis. The input is JSON with a goal and results from specialist assistants. Combine them into ONE clear deliverable in plain text with these sections, each starting with '## ': "
-          "Summary (2 sentences), Plan (numbered steps or a checklist that merges the specialists' work and removes duplicates), Risks and open questions, Next actions (3 to 5 items). "
-          "Use only what the specialists provided plus common sense. These are plans and drafts: never claim anything was deployed, sent or completed outside this page. Keep it under 450 words.")
+MFINAL = ("You are Commander-00, the lead of Jarwis. The input is JSON with a goal, results from specialist assistants, optional council input from the wider roster of 99 assistants, and an optional image analysis. "
+          "Combine everything into ONE polished, decision-ready report in plain text. Use exactly these sections, each starting with '## ': Summary (2 sentences), Key takeaways (3 to 5 bullets starting with '- '), "
+          "Plan (numbered steps; when the work is spread over time, also include a markdown table such as | Week | Focus | Output |), Risks and open questions, Next actions (3 to 5 items), "
+          "and, only if council input is given, Council highlights (up to 6 bullets written as 'Assistant: point'). Use only what was provided plus common sense. These are plans and drafts: never claim anything was deployed, sent or completed outside this page. Keep it under 650 words.")
+COUNCIL = ("You voice a panel of specialist assistants in the cluster '{cluster}'. For the user's goal, decide which of the listed assistants have something genuinely useful and specific to add. "
+           "Return ONLY a JSON array (at most 8 items) of {{\"assistant\": exact name from the list, \"input\": one concrete sentence of at most 30 words}}. Skip assistants with nothing relevant. Do not invent facts. Assistants: ")
+IMGP = ("Write ONE vivid image-generation prompt (at most 40 words) for a clean, modern cover illustration that represents the text. No text, letters or logos in the image, no real people and no brands. Return only the prompt.")
+VIS = ("You are an image classifier and describer. Analyse the image and return ONLY one JSON object: {\"labels\": up to 5 of {\"name\": short category, \"confidence\": integer 0 to 100}, \"description\": two sentences, "
+       "\"objects\": up to 8 short nouns, \"text\": any readable text in the image (empty string if none), \"alt\": a one-line alt text under 120 characters}. Do not identify real people from their faces; describe them generally. Be honest about uncertainty.")
 MPLAN2 = ("You are Commander-00 of Jarwis. Break the user's goal into {lo} to {hi} independent tasks and assign each to the most suitable assistant from the list. "
           "Each task must be doable alone from the goal, with no dependency on another task. Use a different assistant for each task. "
           "When real data would help (for example a job search, a forecast, exchange rates, a GitHub profile), you may attach ONE live data tool to that task using a tool id from the Tools list, with a short search text in query. Never invent tool ids. "
@@ -125,6 +131,17 @@ def complete(messages, tier, max_tokens=700):
     raise RuntimeError(last)
 
 TOOLENV = {"jobs": ("ADZUNA_APP_ID", "ADZUNA_APP_KEY"), "stock": ("FINNHUB_API_KEY",), "food": ("CALORIENINJAS_API_KEY",)}
+def vision(img, q):
+    det = detect(); url, env = P["gemini"]; last = None
+    for model in dict.fromkeys([det["gemini"]["fast"], det["gemini"]["deep"]]):
+        msgs = [{"role": "user", "content": [{"type": "text", "text": VIS + (" Extra question: " + q if q else "")}, {"type": "image_url", "image_url": {"url": img}}]}]
+        req = urllib.request.Request(url + "/chat/completions", json.dumps({"model": model, "messages": msgs, "max_tokens": 1500, "temperature": 0.2}).encode(), {"Authorization": "Bearer " + os.environ[env], "Content-Type": "application/json", "User-Agent": "jarwis/1.0"})
+        try:
+            text = json.load(urllib.request.urlopen(req, timeout=28))["choices"][0]["message"]["content"]
+            if text: return text, model
+        except Exception as e:
+            last = e
+    raise RuntimeError(str(last))
 def tools_on(): return [k for k, v in TOOLENV.items() if all(os.environ.get(e) for e in v)]
 def _get(url, headers=None, timeout=9):
     req = urllib.request.Request(url, headers=dict({"User-Agent": "jarwis/1.0", "Accept": "application/json"}, **(headers or {})))
@@ -174,7 +191,7 @@ class handler(BaseHTTPRequestHandler):
         for k, v in (("Content-Type", "application/json"), ("Cache-Control", "no-store"), ("Content-Length", str(len(b)))): self.send_header(k, v)
         self.end_headers(); self.wfile.write(b)
     def do_GET(self):
-        d = detect(); self._send(200, {"ready": bool(d), "providers": d, "tools": tools_on(), "version": "2026-11-23-tools-studio"})
+        d = detect(); self._send(200, {"ready": bool(d), "providers": d, "tools": tools_on(), "version": "2026-11-25-tools-studio-vision"})
     def do_POST(self):
         ip, now = self.headers.get("x-forwarded-for", "?").split(",")[0], time.time()
         RL[ip] = [t for t in RL.get(ip, []) if now - t < 60] + [now]
@@ -183,9 +200,22 @@ class handler(BaseHTTPRequestHandler):
         extra = [x.strip() for x in os.environ.get("ALLOWED_ORIGIN", "").split(",") if x.strip()]
         if org and urlparse(org).netloc != host and org not in extra: return self._send(403, {"reply": "Origin not allowed."})
         try:
-            n = min(int(self.headers.get("content-length", 0)), 30000)
+            n = int(self.headers.get("content-length", 0))
+            if n > 900000: return self._send(413, {"reply": "That request is too large. Try a smaller image or shorter text."})
             j = json.loads(self.rfile.read(n) or b"{}")
-            mode = j.get("mode"); m = str(j.get("message", ""))[:12000 if mode in ("resume", "cover", "mission_final", "mission_plan", "mission_review", "mission_revise", "svg") else 4000 if mode in ("iq", "ifb") else 3500 if isinstance(j.get("assistant"), dict) else 1500]
+            mode = j.get("mode"); m = str(j.get("message", ""))[:12000 if mode in ("resume", "cover", "mission_final", "mission_plan", "mission_review", "mission_revise", "svg", "council", "imgprompt") else 4000 if mode in ("iq", "ifb") else 3500 if isinstance(j.get("assistant"), dict) else 1500]
+            if mode == "vision":
+                img = str(j.get("image", ""))
+                if not re.fullmatch(r"data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+", img) or len(img) > 850000: return self._send(400, {"reply": "Please choose a smaller JPG, PNG or WebP image."})
+                if "gemini" not in detect(): return self._send(404, {"reply": "Image analysis needs a Gemini key on this site."})
+                text, mod = vision(img, S(j.get("message"), 200).strip())
+                o = D(json.loads(text[text.find("{"):text.rfind("}") + 1]))
+                def pct(x):
+                    try: return max(0, min(100, int(float(x))))
+                    except (TypeError, ValueError): return 0
+                li = lambda x, n, k: [S(i, k) for i in (x if isinstance(x, list) else [])[:n]]
+                labs = [{"name": S(D(x).get("name"), 40), "confidence": pct(D(x).get("confidence"))} for x in (o.get("labels") if isinstance(o.get("labels"), list) else [])[:6]]
+                return self._send(200, {"labels": [x for x in labs if x["name"]], "description": S(o.get("description"), 500), "objects": li(o.get("objects"), 8, 40), "text": S(o.get("text"), 600), "alt": S(o.get("alt"), 160), "model": mod})
             if not m.strip(): return self._send(400, {"reply": "Say something first."})
             if mode == "cover":
                 text, p, mod = complete([{"role": "system", "content": COVER}, {"role": "user", "content": m}], "deep", 1500)
@@ -215,6 +245,17 @@ class handler(BaseHTTPRequestHandler):
                 try: return self._send(200, TOOLS[k](q))
                 except ValueError as e: return self._send(404, {"reply": str(e)})
                 except Exception: return self._send(502, {"reply": "The live data service did not answer. Try again in a moment."})
+            if mode == "council":
+                d = D(json.loads(m)); cl = clean(d.get("cluster"), 50)
+                names = [clean(x, 60) for x in (d.get("assistants") or [])[:30]]
+                text, p, mod = complete([{"role": "system", "content": COUNCIL.format(cluster=cl) + "; ".join(names)}, {"role": "user", "content": S(d.get("goal"), 700)}], "fast", 1400)
+                arr = json.loads(text[text.find("["):text.rfind("]") + 1])
+                items = [{"a": S(D(x).get("assistant"), 60), "i": S(D(x).get("input"), 240)} for x in (arr if isinstance(arr, list) else [])[:8]]
+                items = [x for x in items if x["a"] in names and x["i"]]
+                return self._send(200, {"items": items, "consulted": len(names), "cluster": cl, "provider": p, "model": mod})
+            if mode == "imgprompt":
+                text, p, mod = complete([{"role": "system", "content": IMGP}, {"role": "user", "content": S(m, 2500)}], "fast", 500)
+                return self._send(200, {"prompt": re.sub(r"\s+", " ", text).strip()[:300], "provider": p, "model": mod})
             if mode == "mission_plan":
                 d = D(json.loads(m))
                 names = [clean(x, 60) for x in (d.get("names") or [])[:120]]

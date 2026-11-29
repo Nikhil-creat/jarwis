@@ -3,26 +3,27 @@ const WID=[278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,5
 const MAPC={'\u2018':"'",'\u2019':"'",'\u201c':'"','\u201d':'"','\u2013':'-','\u2014':'-','\u2026':'...','\u00a0':' ','\u20b9':'Rs ','\u00d7':'x','\u2192':'->','\u2713':'v','\u2714':'v','\u2022':'-','\u00b7':'-','\u200b':''};
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 const strip=s=>String(s).replace(/\*\*|__|`/g,'');
-function blocks(text){const out=[];String(text||'').replace(/\r/g,'').split('\n').forEach(l=>{const s=l.trim();if(!s){out.push({t:'br'});return}let m;
-if(m=s.match(/^#{1,3}\s+(.*)/))out.push({t:'h',s:strip(m[1])});
+function blocks(text){const out=[],ls=String(text||'').replace(/\r/g,'').split('\n');for(let i=0;i<ls.length;i++){const s=ls[i].trim();if(!s){out.push({t:'br'});continue}let m;
+if(s[0]==='|'&&s.indexOf('|',1)>0){const rows=[];while(i<ls.length&&ls[i].trim()[0]==='|'){const r=ls[i].trim();i++;if(/^\|?[\s:|-]+\|?$/.test(r)&&/-/.test(r))continue;rows.push(r.replace(/^\||\|$/g,'').split('|').map(c=>strip(c.trim())))}i--;if(rows.length)out.push({t:'table',rows});continue}
+if(m=s.match(/^(#{1,3})\s+(.*)/))out.push({t:'h',lvl:m[1].length,s:strip(m[2])});
 else if(m=s.match(/^(\d+)[.)]\s+(.*)/))out.push({t:'li',n:m[1],s:strip(m[2])});
 else if(m=s.match(/^[-*\u2022]\s+(.*)/))out.push({t:'li',n:null,s:strip(m[1])});
-else out.push({t:'p',s:strip(s)})});return out}
-function plain(text){return blocks(text).map(b=>b.t==='br'?'':b.t==='h'?b.s.toUpperCase():b.t==='li'?(b.n?b.n+'. ':'- ')+b.s:b.s).join('\n').replace(/\n{3,}/g,'\n\n').trim()}
+else out.push({t:'p',s:strip(s)})}return out}
+function plain(text){return blocks(text).map(b=>b.t==='br'?'':b.t==='table'?b.rows.map(r=>r.join(' | ')).join('\n'):b.t==='h'?b.s.toUpperCase():b.t==='li'?(b.n?b.n+'. ':'- ')+b.s:b.s).join('\n').replace(/\n{3,}/g,'\n\n').trim()}
 function doc(title,text){let h='<h1>'+esc(title)+'</h1>',ul=false;const close=()=>{if(ul){h+='</ul>';ul=false}};
-blocks(text).forEach(b=>{if(b.t==='br'){close();return}if(b.t==='h'){close();h+='<h2>'+esc(b.s)+'</h2>';return}if(b.t==='li'&&!b.n){if(!ul){h+='<ul>';ul=true}h+='<li>'+esc(b.s)+'</li>';return}close();h+='<p>'+esc((b.n?b.n+'. ':'')+b.s)+'</p>'});close();
+blocks(text).forEach(b=>{if(b.t==='br'){close();return}if(b.t==='table'){close();h+='<table border="1" cellspacing="0" cellpadding="4">'+b.rows.map((r,k)=>'<tr>'+r.map(c=>(k?'<td>':'<th>')+esc(c)+(k?'</td>':'</th>')).join('')+'</tr>').join('')+'</table>';return}if(b.t==='h'){close();h+='<h2>'+esc(b.s)+'</h2>';return}if(b.t==='li'&&!b.n){if(!ul){h+='<ul>';ul=true}h+='<li>'+esc(b.s)+'</li>';return}close();h+='<p>'+esc((b.n?b.n+'. ':'')+b.s)+'</p>'});close();
 return '<html><head><meta charset="utf-8"><title>'+esc(title)+'</title><style>body{font-family:Arial,sans-serif;font-size:11pt;line-height:1.4}h1{font-size:18pt}h2{font-size:13pt;margin:14pt 0 4pt}</style></head><body>'+h+'</body></html>'}
 function md(title,text){return '# '+title+'\n\n'+String(text||'').trim()+'\n'}
 function pdfSafe(s){let bad=false,o='';for(const ch of String(s)){let c=MAPC[ch]!==undefined?MAPC[ch]:ch;for(const x of c){const k=x.charCodeAt(0);if(k>=32&&k<=126)o+=x;else if(k>=160&&k<=255)o+=x;else if(k===9)o+='    ';else if(k>255){bad=true;o+='?'}}}return{s:o,bad}}
 const wid=(s,sz,bold)=>{let w=0;for(const c of s){const k=c.charCodeAt(0);w+=k>=32&&k<=126?WID[k-32]:556}return w*sz/1000*(bold?1.08:1)};
-const pesc=s=>s.replace(/[\\()]/g,'\\$&').replace(/[\u00a0-\u00ff]/g,c=>'\\'+('00'+c.charCodeAt(0).toString(8)).slice(-3));
+const pesc=s=>s.replace(/[\\()]/g,'\\$&').replace(/[\u0080-\u00ff]/g,c=>'\\'+('00'+c.charCodeAt(0).toString(8)).slice(-3));
 function wrap(s,sz,bold,max){const lines=[];let cur='';s.split(/\s+/).filter(Boolean).forEach(w=>{while(wid(w,sz,bold)>max){let i=w.length-1;while(i>1&&wid(w.slice(0,i),sz,bold)>max)i--;if(cur){lines.push(cur);cur=''}lines.push(w.slice(0,i));w=w.slice(i)}const t=cur?cur+' '+w:w;if(wid(t,sz,bold)<=max)cur=t;else{lines.push(cur);cur=w}});if(cur)lines.push(cur);return lines}
 function pdf(title,text){const all=pdfSafe(title+'\n'+text);if(all.bad)return{ok:false,reason:'non-latin'};
 const T=pdfSafe(title).s,pages=[[]],L=56,R=56,TOP=842-56,BOT=60,W=595-L-R;let y=TOP,pg=0;
 const need=h=>{if(y-h<BOT){pages.push([]);pg++;y=TOP}};
 const put=(txt,x,sz,bold)=>{pages[pg].push({txt,x,y,sz,bold})};
 wrap(T,18,true,W).forEach(l=>{need(24);y-=22;put(l,L,18,true)});y-=6;
-blocks(text).forEach(b=>{if(b.t==='br'){y-=5;return}const s=pdfSafe(b.s).s;
+blocks(text).forEach(b=>{if(b.t==='br'){y-=5;return}if(b.t==='table'){b.rows.forEach(r=>wrap(pdfSafe(r.join('   |   ')).s,10.5,false,W).forEach(l=>{need(15);y-=14.5;put(l,L,10.5,false)}));return}const s=pdfSafe(b.s).s;
 if(b.t==='h'){y-=8;wrap(s,12.5,true,W).forEach(l=>{need(18);y-=17;put(l,L,12.5,true)});y-=2;return}
 if(b.t==='li'){const ind=18,lab=b.n?b.n+'.':'\u0095';wrap(s,10.5,false,W-ind).forEach((l,i)=>{need(15);y-=14.5;if(i===0)put(lab,L+2,10.5,false);put(l,L+ind,10.5,false)});return}
 wrap(s,10.5,false,W).forEach(l=>{need(15);y-=14.5;put(l,L,10.5,false)})});
@@ -39,7 +40,7 @@ function cleanSvg(s){s=String(s||'');const a=s.indexOf('<svg'),b=s.lastIndexOf('
 if(/<!DOCTYPE|<!ENTITY|<\?xml-stylesheet/i.test(s))return'';
 s=s.replace(/<script[\s\S]*?<\/script>/gi,'').replace(/<(foreignObject|iframe|object|embed|image|audio|video|animate|set)[\s\S]*?(<\/\1>|\/>)/gi,'').replace(/\son\w+\s*=\s*("[^"]*"|'[^']*')/gi,'').replace(/javascript:/gi,'').replace(/(xlink:)?href\s*=\s*("(?!#)[^"]*"|'(?!#)[^']*')/gi,'').replace(/@import[^;]*;?/gi,'').replace(/url\(\s*['"]?\s*(https?:|data:|\/\/)[^)]*\)/gi,'none');
 if(!/xmlns=/.test(s.slice(0,200)))s=s.replace('<svg','<svg xmlns="http://www.w3.org/2000/svg"');return s.length>30000?'':s}
-const api={blocks,plain,doc,md,pdf,pdfSafe,cleanSvg,WID};
+const api={blocks,plain,doc,md,pdf,pdfSafe,cleanSvg,WID,wid,wrap,pesc};
 if(typeof window==='undefined'){module.exports=api;return}
 const dl=(name,data,type)=>{const u=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type}));const a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000)};
 const copy=async t=>{try{await navigator.clipboard.writeText(t);return true}catch(e){return false}};
